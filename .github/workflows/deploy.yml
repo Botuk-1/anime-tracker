@@ -29,7 +29,12 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Deploy to GitHub Pages
-        uses: JamesIves/github-pages-deploy-action@v4
-        with:
-          folder: dist
+      - name: Deploy to main
+        run: |
+          git fetch origin main
+          git checkout main
+          rm -rf * .[a-z]* 2>/dev/null || true
+          cp -r dist/* .
+          git add -A
+          git commit -m 'Deploy build' --allow-empty || true
+          git push origin main
