@@ -33,6 +33,8 @@ jobs:
         run: |
           mv dist/* .
           rm -rf dist node_modules src public components lib schema.sql vite.config.js package.json package-lock.json .gitignore
+          git config user.name 'Botuk-1'
+          git config user.email 'botuk-1@users.noreply.github.com'
           git add -A
           git commit -m 'Deploy build' --allow-empty || true
           git push origin main
