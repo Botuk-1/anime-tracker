@@ -21,13 +21,13 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: cd anime-tracker && npm ci
+        run: npm ci
 
       - name: Build
-        run: cd anime-tracker && npm run build
+        run: npm run build
 
       - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./anime-tracker/dist
+          publish_dir: ./dist
