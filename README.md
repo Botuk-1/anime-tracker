@@ -128,3 +128,4 @@ anime-tracker/
 ## License
 
 MIT
+
