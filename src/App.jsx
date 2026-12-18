@@ -23,7 +23,7 @@ function PublicRoute({ children }) {
 export default function App() {
   console.log('App rendering')
   return (
-    <Router>
+    <Router basename="/anime-tracker/">
       <AuthProvider>
         <Routes>
           <Route path="/setup" element={<SetupScreen />} />
