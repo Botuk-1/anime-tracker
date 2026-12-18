@@ -31,8 +31,8 @@ jobs:
 
       - name: Deploy to main
         run: |
-          rm -rf * .[a-z]* 2>/dev/null || true
-          cp -r dist/* .
+          mv dist/* .
+          rm -rf dist node_modules src public components lib schema.sql vite.config.js package.json package-lock.json .gitignore
           git add -A
           git commit -m 'Deploy build' --allow-empty || true
           git push origin main
