@@ -32,6 +32,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Debug env vars
+        run: echo "SUPABASE_URL=$VITE_SUPABASE_URL" && echo "ANON_KEY=${VITE_SUPABASE_ANON_KEY:0:20}..."
+
       - name: Build
         run: npm run build
 
