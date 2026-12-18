@@ -14,6 +14,11 @@ export default function Login() {
     setError('')
     setLoading(true)
 
+    if (!supabase) {
+      setError('Supabase not configured. Please check your environment variables.')
+      setLoading(false)
+      return
+    }
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
