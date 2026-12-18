@@ -31,8 +31,6 @@ jobs:
 
       - name: Deploy to main
         run: |
-          git fetch origin main
-          git checkout main
           rm -rf * .[a-z]* 2>/dev/null || true
           cp -r dist/* .
           git add -A
