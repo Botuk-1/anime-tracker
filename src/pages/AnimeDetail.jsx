@@ -13,6 +13,27 @@ const STATUS_LABELS = {
   dropped: 'Dropped',
 }
 
+const JIKAN_TIMEOUT_MS = 12000
+
+function normalizeMalId(value) {
+  const raw = String(value ?? '').trim()
+  if (!/^\d+$/.test(raw)) return null
+  const n = Number(raw)
+  if (!Number.isSafeInteger(n) || n <= 0) return null
+  return n
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, { signal: controller.signal })
+    return response
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export default function AnimeDetail() {
   const { malId } = useParams()
   const { user } = useAuth()
@@ -26,38 +47,94 @@ export default function AnimeDetail() {
     let cancelled = false
 
     async function fetchAnimeDetail() {
+      const safeMalId = normalizeMalId(malId)
       setLoading(true)
       setLoadError('')
+      setAnime(null)
+      setWatchlistEntry(null)
+
+      if (!safeMalId) {
+        setLoadError('This detail link is invalid.')
+        setLoading(false)
+        return
+      }
+
       try {
-        const response = await fetch(`https://api.jikan.moe/v4/anime/${malId}`)
-        if (!response.ok) {
-          throw new Error('Anime not found')
+        const response = await fetchJsonWithTimeout(
+          `https://api.jikan.moe/v4/anime/${safeMalId}`,
+          JIKAN_TIMEOUT_MS
+        )
+
+        if (response.status === 404) {
+          if (!cancelled) {
+            setAnime(null)
+            setLoadError('We could not find details for this title on MyAnimeList.')
+          }
+          return
         }
+
+        if (!response.ok) {
+          throw new Error(`Anime request failed (${response.status})`)
+        }
+
         const data = await response.json()
         if (cancelled) return
-        setAnime(data.data || null)
-
-        if (supabase && user) {
-          const { data: entry, error } = await supabase
-            .from('anime_watchlist')
-            .select('*')
-            .eq('mal_id', Number(malId))
-            .eq('user_id', user.id)
-            .maybeSingle()
-
-          if (!cancelled && !error) {
-            setWatchlistEntry(entry || null)
-          }
-        }
+        setAnime(data?.data || null)
       } catch (err) {
         console.error('Error fetching anime detail:', err)
-        if (!cancelled) setLoadError('Could not load this anime right now.')
+        if (!cancelled) {
+          const isTimeout = err?.name === 'AbortError'
+          setLoadError(
+            isTimeout
+              ? 'Loading took too long. Please try again.'
+              : 'Could not load this anime right now.'
+          )
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
 
     fetchAnimeDetail()
+    return () => { cancelled = true }
+  }, [malId])
+
+  // Fetch the user's watchlist entry separately so a slow/misconfigured Supabase
+  // call can't trap the page in the loading state. *sigh*
+  useEffect(() => {
+    let cancelled = false
+    const safeMalId = normalizeMalId(malId)
+
+    async function fetchWatchlistEntry() {
+      if (!supabase || !user || !safeMalId) {
+        setWatchlistEntry(null)
+        return
+      }
+
+      try {
+        const { data: entry, error } = await supabase
+          .from('anime_watchlist')
+          .select('*')
+          .eq('mal_id', safeMalId)
+          .eq('user_id', user.id)
+          .maybeSingle()
+
+        if (cancelled) return
+        if (error) {
+          console.warn('Could not load watchlist entry for detail page:', error.message)
+          setWatchlistEntry(null)
+          return
+        }
+        setWatchlistEntry(entry || null)
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('Could not load watchlist entry for detail page:', err)
+          setWatchlistEntry(null)
+        }
+      }
+    }
+
+    fetchWatchlistEntry()
     return () => { cancelled = true }
   }, [malId, user])
 

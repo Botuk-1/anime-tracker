@@ -119,7 +119,7 @@ export default function Dashboard() {
   }
 
   async function updateStatus(malId, status) {
-    if (!supabase) return
+    if (!supabase || malId === null || malId === undefined) return
     try {
       const { error } = await supabase
         .from('anime_watchlist')
@@ -134,7 +134,7 @@ export default function Dashboard() {
   }
 
   async function updateScore(malId, score) {
-    if (!supabase) return
+    if (!supabase || malId === null || malId === undefined) return
     try {
       const value = score === '' ? null : parseInt(score, 10)
       const { error } = await supabase
@@ -150,7 +150,7 @@ export default function Dashboard() {
   }
 
   async function updateEpisodes(malId, episodes) {
-    if (!supabase) return
+    if (!supabase || malId === null || malId === undefined) return
     try {
       const { error } = await supabase
         .from('anime_watchlist')
@@ -165,7 +165,7 @@ export default function Dashboard() {
   }
 
   async function removeFromWatchlist(malId) {
-    if (!supabase) return
+    if (!supabase || malId === null || malId === undefined) return
     try {
       const { error } = await supabase
         .from('anime_watchlist')
@@ -393,7 +393,8 @@ export default function Dashboard() {
           ) : (
             filteredList.map((anime) => {
               const meta = getMetaLine(anime)
-              const hasDetail = anime.mal_id !== null && anime.mal_id !== undefined
+              const detailId = Number(anime.mal_id)
+              const hasDetail = Number.isSafeInteger(detailId) && detailId > 0
               return (
                 <article key={anime.mal_id ?? anime.id ?? anime.title} className="anime-card">
                   <div className="anime-card-poster">
@@ -411,7 +412,7 @@ export default function Dashboard() {
                       <div className="anime-card-title-wrap">
                         <h3>
                           {hasDetail ? (
-                            <Link to={`/anime/${anime.mal_id}`}>{anime.title}</Link>
+                            <Link to={`/anime/${detailId}`}>{anime.title}</Link>
                           ) : (
                             anime.title
                           )}
@@ -473,7 +474,7 @@ export default function Dashboard() {
 
                     <div className="anime-card-footer">
                       {hasDetail ? (
-                        <Link to={`/anime/${anime.mal_id}`} className="card-link">
+                        <Link to={`/anime/${detailId}`} className="card-link">
                           <span>View details</span>
                           <IconArrowRight size={14} />
                         </Link>

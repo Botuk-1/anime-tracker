@@ -160,7 +160,8 @@ export default function Browse() {
               <div className="browse-grid">
                 {userAnime.map((anime) => {
                   const meta = metaLine(anime)
-                  const hasDetail = anime.mal_id !== null && anime.mal_id !== undefined
+                  const detailId = Number(anime.mal_id);
+                  const hasDetail = Number.isSafeInteger(detailId) && detailId > 0
                   return (
                     <article key={anime.id} className="browse-card">
                       <div className="browse-card-poster">
