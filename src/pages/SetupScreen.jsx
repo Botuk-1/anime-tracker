@@ -1,45 +1,48 @@
-import { Link } from 'react-router-dom'
+﻿import { Link } from 'react-router-dom'
+import BrandMark from '../components/BrandMark'
 
 export default function SetupScreen() {
   return (
     <div className="auth-page">
-      <div className="auth-card" style={{ maxWidth: 600 }}>
-        <h1>🎬 Anime Tracker</h1>
-        <p className="subtitle">Setup Required</p>
-        
-        <div style={{ 
-          background: '#0f0f1a', 
-          padding: '24px', 
-          borderRadius: '12px',
-          marginBottom: '24px'
-        }}>
-          <h3 style={{ color: '#e94560', marginBottom: '16px' }}>To get started:</h3>
-          <ol style={{ paddingLeft: 20, lineHeight: 2, color: '#ccc' }}>
-            <li>Create a free account at <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" style={{ color: '#e94560' }}>supabase.com</a></li>
-            <li>Create a new project and copy your URL + anon key</li>
-            <li>Create a file <code>.env.local</code> in the project root with:</li>
-          </ol>
-          <pre style={{ 
-            background: '#1a1a2e', 
-            padding: '16px', 
-            borderRadius: '8px',
-            marginTop: '12px',
-            overflowX: 'auto',
-            fontSize: '0.85rem',
-            color: '#ff6b6b'
-          }}>
-{`VITE_SUPABASE_URL=your_project_url
-VITE_SUPABASE_ANON_KEY=your_anon_key`}
-          </pre>
-          <ol style={{ paddingLeft: 20, lineHeight: 2, color: '#ccc', marginTop: '16px' }}>
-            <li>Run the SQL from <code>schema.sql</code> in Supabase SQL Editor</li>
-            <li>Restart the dev server or rebuild for production</li>
-          </ol>
-        </div>
+      <div className="auth-shell">
+        <div className="auth-card auth-card-wide">
+          <div className="auth-card-header">
+            <div className="brand brand--lg" style={{ marginBottom: '20px' }}>
+              <BrandMark className="brand-mark" size={52} />
+              <div>
+                <span className="brand-name">AniTrack</span>
+                <span className="brand-tag">Setup required</span>
+              </div>
+            </div>
+            <h1>Connect Supabase</h1>
+            <p className="subtitle">
+              AniTrack needs a Supabase project before it can sign users in and store watchlists.
+              This takes a couple of minutes.
+            </p>
+          </div>
 
-        <p style={{ color: '#888', textAlign: 'center' }}>
-          Once configured, you'll be able to sign up and start tracking anime!
-        </p>
+          <ol className="setup-steps">
+            <li>Create a free project at <a href="https://supabase.com" target="_blank" rel="noopener noreferrer">supabase.com</a>.</li>
+            <li>Copy your Project URL and anon key from Project Settings → API.</li>
+            <li>Create a <code>.env.local</code> file in the project root:</li>
+          </ol>
+
+          <pre className="setup-code">{`VITE_SUPABASE_URL=your_project_url
+VITE_SUPABASE_ANON_KEY=your_anon_key`}</pre>
+
+          <ol className="setup-steps" start={4}>
+            <li>Run the SQL from <code>schema.sql</code> in the Supabase SQL Editor.</li>
+            <li>Restart the dev server (or rebuild) so Vite picks up the env vars.</li>
+          </ol>
+
+          <p className="setup-note">
+            Once configured, reload this page and you’ll be able to create an account and start tracking anime.
+          </p>
+
+          <p className="auth-link" style={{ marginTop: '20px' }}>
+            <Link to="/login">Back to sign in</Link>
+          </p>
+        </div>
       </div>
     </div>
   )

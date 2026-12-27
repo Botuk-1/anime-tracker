@@ -1,7 +1,22 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+﻿import { createContext, useContext, useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import BrandMark from './BrandMark'
 
 const AuthContext = createContext(null)
+
+function AuthLoadingScreen() {
+  return (
+    <div className="loading-screen" role="status" aria-live="polite">
+      <div className="loading-mark-wrap">
+        <span className="loading-orbit" aria-hidden="true" />
+        <BrandMark className="loading-mark" size={72} />
+      </div>
+      <div className="loading-wordmark">AniTrack</div>
+      <div className="loading-bar" aria-hidden="true" />
+      <p className="loading-sub">Syncing your watchlist...</p>
+    </div>
+  )
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -48,7 +63,7 @@ export function AuthProvider({ children }) {
         .select('*')
         .eq('id', userId)
         .single()
-      
+
       if (error) throw error
       setProfile(data || null)
     } catch (err) {
@@ -64,9 +79,9 @@ export function AuthProvider({ children }) {
         .from('profiles')
         .update({ username: newUsername.trim().toLowerCase() })
         .eq('id', user.id)
-      
+
       if (error) throw error
-      
+
       setProfile(prev => ({ ...prev, username: newUsername.trim().toLowerCase() }))
     } catch (err) {
       console.error('Error updating username:', err)
@@ -74,10 +89,17 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const value = { user, profile, loading, error, updateUsername }
+  async function signOut() {
+    if (!supabase) return
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+  }
+
+  const value = { user, profile, loading, error, updateUsername, signOut }
+
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {loading ? <AuthLoadingScreen /> : children}
     </AuthContext.Provider>
   )
 }

@@ -1,31 +1,41 @@
-import { useState, useEffect } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+﻿import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../components/AuthContext'
 import { supabase } from '../lib/supabase'
+import Layout from '../components/Layout'
+import { IconPlus, IconArrowRight, IconTrash } from '../components/Icons'
 
 const STATUS_OPTIONS = [
   { value: 'plan_to_watch', label: 'Plan to Watch' },
-  { value: 'watching', label: 'Currently Watching' },
+  { value: 'watching', label: 'Watching' },
   { value: 'completed', label: 'Completed' },
   { value: 'on_hold', label: 'On Hold' },
   { value: 'dropped', label: 'Dropped' },
 ]
 
+const FILTER_OPTIONS = [{ value: 'all', label: 'All' }, ...STATUS_OPTIONS]
 const TYPE_OPTIONS = ['TV', 'Movie', 'OVA', 'ONA', 'Special', 'Music']
 
+function getStatusLabel(value) {
+  return STATUS_OPTIONS.find((s) => s.value === value)?.label || value
+}
+
+function getMetaLine(anime) {
+  return [anime.type, anime.season ? `${anime.season}${anime.year ? ` ${anime.year}` : ''}` : anime.year, anime.genres]
+    .filter(Boolean)
+    .join(' • ')
+}
+
 export default function Dashboard() {
-  const { user, profile, loading } = useAuth()
-  const navigate = useNavigate()
-  
+  const { user, profile } = useAuth()
+
   const [animeList, setAnimeList] = useState([])
   const [loadingList, setLoadingList] = useState(true)
   const [filterStatus, setFilterStatus] = useState('all')
 
-  // Add anime form state
   const [showForm, setShowForm] = useState(false)
   const [formData, setFormData] = useState({
     title: '',
-    episodes: '',
     total_episodes: '',
     season: '',
     year: '',
@@ -34,11 +44,12 @@ export default function Dashboard() {
     image_url: '',
   })
   const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  // Fetch user's anime list
   useEffect(() => {
     if (!user) return
     fetchAnimeList()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   async function fetchAnimeList() {
@@ -48,7 +59,7 @@ export default function Dashboard() {
         .select('*')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
-      
+
       if (error) throw error
       setAnimeList(data || [])
     } catch (err) {
@@ -63,60 +74,58 @@ export default function Dashboard() {
     setFormError('')
 
     if (!formData.title.trim()) {
-      setFormError('Please enter an anime name')
+      setFormError('Please enter an anime name.')
       return
     }
 
+    setSaving(true)
     try {
-      // Generate unique ID (keep it under 2 billion for PostgreSQL integer)
+      // Keep under PostgreSQL integer range (legacy schema quirk; sigh).
       const mal_id = Math.floor(Date.now() / 1000) % 2000000000
-
-      console.log('Inserting anime:', { user_id: user.id, mal_id })
 
       const insertData = {
         user_id: user.id,
-        mal_id: mal_id,
+        mal_id,
         title: formData.title.trim(),
         image_url: formData.image_url || '',
         status: 'plan_to_watch',
         score: null,
         episodes_watched: 0,
-        total_episodes: parseInt(formData.total_episodes) || null,
+        total_episodes: parseInt(formData.total_episodes, 10) || null,
       }
 
       if (formData.season) insertData.season = formData.season
-      if (formData.year) insertData.year = parseInt(formData.year)
+      if (formData.year) insertData.year = parseInt(formData.year, 10)
       if (formData.type) insertData.type = formData.type
       if (formData.genres) insertData.genres = formData.genres
 
-      console.log('Insert data:', insertData)
-
       const { error } = await supabase.from('anime_watchlist').insert([insertData])
       if (error) throw error
-      
-      setFormData({ title: '', episodes: '', total_episodes: '', season: '', year: '', type: 'TV', genres: '', image_url: '' })
+
+      setFormData({ title: '', total_episodes: '', season: '', year: '', type: 'TV', genres: '', image_url: '' })
       setShowForm(false)
       await fetchAnimeList()
     } catch (err) {
       console.error('Error adding anime:', err)
       let msg = 'Failed to add anime.'
-      if (err.message?.includes('duplicate')) msg = `This anime is already in your list!`
+      if (err.message?.includes('duplicate')) msg = 'This anime is already in your list.'
       else if (err.message?.includes('auth')) msg = 'Please log in again and try.'
       else if (err.message?.includes('new row')) msg = 'Database table not set up. Run the SQL schema in Supabase.'
       else msg = `Error: ${err.message || err}`
       setFormError(msg)
+    } finally {
+      setSaving(false)
     }
   }
 
   async function updateStatus(malId, status) {
     if (!supabase) return
-    
     try {
       const { error } = await supabase
         .from('anime_watchlist')
         .update({ status })
         .eq('mal_id', malId)
-      
+        .eq('user_id', user.id)
       if (error) throw error
       await fetchAnimeList()
     } catch (err) {
@@ -126,13 +135,13 @@ export default function Dashboard() {
 
   async function updateScore(malId, score) {
     if (!supabase) return
-    
     try {
+      const value = score === '' ? null : parseInt(score, 10)
       const { error } = await supabase
         .from('anime_watchlist')
-        .update({ score: parseInt(score) })
+        .update({ score: value })
         .eq('mal_id', malId)
-      
+        .eq('user_id', user.id)
       if (error) throw error
       await fetchAnimeList()
     } catch (err) {
@@ -142,13 +151,12 @@ export default function Dashboard() {
 
   async function updateEpisodes(malId, episodes) {
     if (!supabase) return
-    
     try {
       const { error } = await supabase
         .from('anime_watchlist')
-        .update({ episodes_watched: parseInt(episodes) })
+        .update({ episodes_watched: parseInt(episodes, 10) || 0 })
         .eq('mal_id', malId)
-      
+        .eq('user_id', user.id)
       if (error) throw error
       await fetchAnimeList()
     } catch (err) {
@@ -158,13 +166,12 @@ export default function Dashboard() {
 
   async function removeFromWatchlist(malId) {
     if (!supabase) return
-    
     try {
       const { error } = await supabase
         .from('anime_watchlist')
         .delete()
         .eq('mal_id', malId)
-      
+        .eq('user_id', user.id)
       if (error) throw error
       await fetchAnimeList()
     } catch (err) {
@@ -172,257 +179,324 @@ export default function Dashboard() {
     }
   }
 
-  function handleLogout() {
-    supabase.auth.signOut()
-    navigate('/login')
-  }
+  const filteredList = filterStatus === 'all'
+    ? animeList
+    : animeList.filter((a) => a.status === filterStatus)
 
-  // Filter anime list
-  const filteredList = filterStatus === 'all' 
-    ? animeList 
-    : animeList.filter(a => a.status === filterStatus)
-
-  if (loading || !user) return <div className="loading">Loading...</div>
+  const watchingCount = animeList.filter((a) => a.status === 'watching').length
+  const completedCount = animeList.filter((a) => a.status === 'completed').length
+  const planCount = animeList.filter((a) => a.status === 'plan_to_watch').length
 
   return (
-    <div className="dashboard">
-      {/* Header */}
-      <header className="dashboard-header">
-        <h1>🎬 Anime Tracker</h1>
-        <nav className="main-nav">
-          <button onClick={() => navigate('/dashboard')} className={`nav-link ${location.pathname === '/dashboard' ? 'active' : ''}`}>My List</button>
-          <button onClick={() => navigate('/browse')} className={`nav-link ${location.pathname === '/browse' ? 'active' : ''}`}>Browse</button>
-          <button onClick={() => navigate('/profile')} className={`nav-link`}>Profile</button>
-        </nav>
-        <div className="header-actions">
-          {profile?.username && <span className="user-email">@{profile.username}</span>}
-          <button onClick={handleLogout} className="btn-secondary">Logout</button>
+    <Layout>
+      <section className="page-header">
+        <div>
+          <p className="page-kicker">Your personal watchlist</p>
+          <h1 className="page-title">
+            Welcome back{profile?.username ? <span className="accent">, {profile.username}</span> : ''}
+          </h1>
+          <p className="page-subtitle">
+            Track what you’re watching, celebrate the completions, and keep your next binge lined up.
+          </p>
         </div>
-      </header>
-
-      {/* Add Anime Button / Form */}
-      <section className="add-section">
-        {!showForm ? (
-          <button onClick={() => setShowForm(true)} className="btn-add-anime">
-            + Add Anime to List
+        <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => { setShowForm((v) => !v); setFormError('') }}
+            aria-expanded={showForm}
+            aria-controls="add-anime-panel"
+          >
+            <IconPlus size={18} />
+            <span>{showForm ? 'Close form' : 'Add anime'}</span>
           </button>
-        ) : (
-          <div className="add-form-card">
-            <h2>Add New Anime</h2>
-            
-            {formError && <div className="error-message">{formError}</div>}
-            
-            <form onSubmit={handleAddAnime}>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Anime Name *</label>
-                  <input
-                    type="text"
-                    value={formData.title}
-                    onChange={(e) => setFormData({...formData, title: e.target.value})}
-                    placeholder="e.g. Attack on Titan"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Type</label>
-                  <select value={formData.type} onChange={(e) => setFormData({...formData, type: e.target.value})}>
-                    {TYPE_OPTIONS.map(t => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Total Episodes</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.total_episodes}
-                    onChange={(e) => setFormData({...formData, total_episodes: e.target.value})}
-                    placeholder="e.g. 25"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Season</label>
-                  <input
-                    type="text"
-                    value={formData.season}
-                    onChange={(e) => setFormData({...formData, season: e.target.value})}
-                    placeholder="e.g. Spring 2024"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Year</label>
-                  <input
-                    type="number"
-                    min="1900"
-                    max="2030"
-                    value={formData.year}
-                    onChange={(e) => setFormData({...formData, year: e.target.value})}
-                    placeholder="e.g. 2024"
-                  />
-                </div>
-              </div>
-
-              <div className="form-row">
-                <div className="form-group full-width">
-                  <label>Genres (comma separated)</label>
-                  <input
-                    type="text"
-                    value={formData.genres}
-                    onChange={(e) => setFormData({...formData, genres: e.target.value})}
-                    placeholder="e.g. Action, Drama, Fantasy"
-                  />
-                </div>
-              </div>
-
-              <div className="form-row">
-                <div className="form-group full-width">
-                  <label>Cover Image URL (optional)</label>
-                  <input
-                    type="url"
-                    value={formData.image_url}
-                    onChange={(e) => setFormData({...formData, image_url: e.target.value})}
-                    placeholder="https://example.com/image.jpg"
-                  />
-                </div>
-              </div>
-
-              <div className="form-actions">
-                <button type="submit" className="btn-primary">Add to Watchlist</button>
-                <button type="button" onClick={() => setShowForm(false)} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          </div>
-        )}
-      </section>
-
-      {/* Stats */}
-      {animeList.length > 0 && (
-        <div className="stats-row">
-          <div className="stat-card">
-            <div className="stat-number">{animeList.filter(a => a.status === 'watching').length}</div>
-            <div className="stat-label">Watching</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-number">{animeList.filter(a => a.status === 'completed').length}</div>
-            <div className="stat-label">Completed</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-number">{animeList.filter(a => a.status === 'plan_to_watch').length}</div>
-            <div className="stat-label">Plan to Watch</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-number">{animeList.length}</div>
-            <div className="stat-label">Total</div>
-          </div>
-        </div>
-      )}
-
-      {/* Filter */}
-      <section className="filter-section">
-        <h2>Your Watchlist ({animeList.length})</h2>
-        <div className="filter-tabs">
-          {['all', ...STATUS_OPTIONS.map(s => s.value)].map(status => (
-            <button
-              key={status}
-              onClick={() => setFilterStatus(status)}
-              className={`filter-tab ${filterStatus === status ? 'active' : ''}`}
-            >
-              {status === 'all' ? 'All' : STATUS_OPTIONS.find(s => s.value === status)?.label || status}
-              ({status === 'all' 
-                ? animeList.length 
-                : animeList.filter(a => a.status === status).length})
-            </button>
-          ))}
         </div>
       </section>
 
-      {/* Anime List */}
-      <section className="anime-list">
-        {loadingList ? (
-          <p>Loading...</p>
-        ) : filteredList.length === 0 ? (
-          <div className="empty-state">
-            <p>{filterStatus !== 'all' 
-              ? `No anime with status "${STATUS_OPTIONS.find(s => s.value === filterStatus)?.label}"`
-              : 'Your watchlist is empty. Click "Add Anime to List" above to get started!'}</p>
+      <section className="stats-grid" aria-label="Watchlist stats">
+        <div className="stat-card accent-violet">
+          <p className="stat-label">Watching</p>
+          <p className="stat-value">{watchingCount}</p>
+        </div>
+        <div className="stat-card accent-pink">
+          <p className="stat-label">Completed</p>
+          <p className="stat-value">{completedCount}</p>
+        </div>
+        <div className="stat-card accent-cyan">
+          <p className="stat-label">Plan to Watch</p>
+          <p className="stat-value">{planCount}</p>
+        </div>
+        <div className="stat-card accent-gold">
+          <p className="stat-label">Total</p>
+          <p className="stat-value">{animeList.length}</p>
+        </div>
+      </section>
+
+      {showForm && (
+        <section className="panel" id="add-anime-panel" aria-label="Add anime">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">Add to your list</h2>
+              <p className="panel-subtitle">Log a title manually. You can refine the details later.</p>
+            </div>
           </div>
-        ) : (
-          filteredList.map(anime => (
-            <div key={anime.mal_id} className="anime-card">
-              {anime.image_url ? (
-                <img src={anime.image_url} alt={anime.title} className="anime-card-image" />
-              ) : (
-                <div className="anime-card-placeholder">🎬</div>
-              )}
-              <div className="anime-card-content">
-                <h3>{anime.title}</h3>
-                
-                {(anime.type || anime.season || anime.year) && (
-                  <p className="anime-meta-info">
-                    {anime.type && `${anime.type} • `}
-                    {anime.season && `${anime.season}${anime.year ? ' ' : ''}`}
-                    {anime.year && `${anime.year}`}
-                    {anime.genres && ` • ${anime.genres}`}
-                  </p>
-                )}
 
-                <div className="anime-card-meta">
-                  <label>Status:</label>
-                  <select 
-                    value={anime.status}
-                    onChange={(e) => updateStatus(anime.mal_id, e.target.value)}
-                    className="status-select"
-                  >
-                    {STATUS_OPTIONS.map(opt => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
+          {formError && <div className="error-message" role="alert">{formError}</div>}
 
-                <div className="anime-card-meta">
-                  <label>Episodes:</label>
-                  <input 
-                    type="number"
-                    min="0"
-                    max={anime.total_episodes || 999}
-                    value={anime.episodes_watched || 0}
-                    onChange={(e) => updateEpisodes(anime.mal_id, e.target.value)}
-                    className="episode-input"
-                  />
-                  <span>/ {anime.total_episodes || '?'}</span>
-                </div>
+          <form onSubmit={handleAddAnime}>
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="anime-title">Anime name *</label>
+                <input
+                  id="anime-title"
+                  type="text"
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  placeholder="e.g. Frieren: Beyond Journey's End"
+                  required
+                />
+              </div>
 
-                <div className="anime-card-meta">
-                  <label>Score:</label>
-                  <select 
-                    value={anime.score || ''}
-                    onChange={(e) => updateScore(anime.mal_id, e.target.value)}
-                    className="score-select"
-                  >
-                    <option value="">No score</option>
-                    {[10,9,8,7,6,5,4,3,2,1].map(n => (
-                      <option key={n} value={n}>{n}/10</option>
-                    ))}
-                  </select>
-                </div>
-
-                <button 
-                  onClick={() => removeFromWatchlist(anime.mal_id)}
-                  className="btn-remove"
+              <div className="form-group">
+                <label htmlFor="anime-type">Type</label>
+                <select
+                  id="anime-type"
+                  value={formData.type}
+                  onChange={(e) => setFormData({ ...formData, type: e.target.value })}
                 >
-                  Remove
-                </button>
+                  {TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
               </div>
             </div>
-          ))
-        )}
+
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="anime-episodes">Total episodes</label>
+                <input
+                  id="anime-episodes"
+                  type="number"
+                  min="0"
+                  value={formData.total_episodes}
+                  onChange={(e) => setFormData({ ...formData, total_episodes: e.target.value })}
+                  placeholder="e.g. 24"
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="anime-season">Season</label>
+                <input
+                  id="anime-season"
+                  type="text"
+                  value={formData.season}
+                  onChange={(e) => setFormData({ ...formData, season: e.target.value })}
+                  placeholder="e.g. Spring"
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="anime-year">Year</label>
+                <input
+                  id="anime-year"
+                  type="number"
+                  min="1900"
+                  max="2035"
+                  value={formData.year}
+                  onChange={(e) => setFormData({ ...formData, year: e.target.value })}
+                  placeholder="e.g. 2024"
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="form-group full-width">
+                <label htmlFor="anime-genres">Genres (comma separated)</label>
+                <input
+                  id="anime-genres"
+                  type="text"
+                  value={formData.genres}
+                  onChange={(e) => setFormData({ ...formData, genres: e.target.value })}
+                  placeholder="Action, Fantasy, Drama"
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="form-group full-width">
+                <label htmlFor="anime-image">Cover image URL (optional)</label>
+                <input
+                  id="anime-image"
+                  type="url"
+                  value={formData.image_url}
+                  onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                  placeholder="https://..."
+                />
+              </div>
+            </div>
+
+            <div className="form-actions">
+              <button type="submit" className="btn-primary" disabled={saving}>
+                {saving ? 'Adding...' : 'Add to watchlist'}
+              </button>
+              <button type="button" onClick={() => setShowForm(false)} className="btn-secondary">
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section aria-label="Your watchlist">
+        <div className="list-toolbar">
+          <div className="filter-tabs" role="tablist" aria-label="Filter watchlist">
+            {FILTER_OPTIONS.map((status) => {
+              const count = status.value === 'all'
+                ? animeList.length
+                : animeList.filter((a) => a.status === status.value).length
+              return (
+                <button
+                  key={status.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={filterStatus === status.value}
+                  onClick={() => setFilterStatus(status.value)}
+                  className={`filter-tab ${filterStatus === status.value ? 'active' : ''}`}
+                >
+                  {status.label}
+                  <span className="filter-count">{count}</span>
+                </button>
+              )
+            })}
+          </div>
+          <p className="list-meta">
+            Showing {filteredList.length} {filteredList.length === 1 ? 'title' : 'titles'}
+          </p>
+        </div>
+
+        <div className="anime-list">
+          {loadingList ? (
+            <div className="empty-state">
+              <h3>Loading your list</h3>
+              <p>Fetching your anime from the vault...</p>
+            </div>
+          ) : filteredList.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon" aria-hidden="true">
+                <IconPlus size={24} />
+              </div>
+              <h3>{filterStatus === 'all' ? 'Your list is empty' : 'No titles in this filter'}</h3>
+              <p>
+                {filterStatus === 'all'
+                  ? 'Add your first anime and start building a watchlist worth flexing.'
+                  : `Nothing marked as "${getStatusLabel(filterStatus)}" yet.`}
+              </p>
+            </div>
+          ) : (
+            filteredList.map((anime) => {
+              const meta = getMetaLine(anime)
+              const hasDetail = anime.mal_id !== null && anime.mal_id !== undefined
+              return (
+                <article key={anime.mal_id ?? anime.id ?? anime.title} className="anime-card">
+                  <div className="anime-card-poster">
+                    {anime.image_url ? (
+                      <img src={anime.image_url} alt={anime.title} className="anime-card-image" loading="lazy" />
+                    ) : (
+                      <div className="anime-card-placeholder" aria-hidden="true">
+                        <span>AT</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="anime-card-content">
+                    <div className="anime-card-top">
+                      <div className="anime-card-title-wrap">
+                        <h3>
+                          {hasDetail ? (
+                            <Link to={`/anime/${anime.mal_id}`}>{anime.title}</Link>
+                          ) : (
+                            anime.title
+                          )}
+                        </h3>
+                        {meta && <p className="anime-meta-line">{meta}</p>}
+                      </div>
+                      <span className={`status-badge status-${anime.status || 'plan_to_watch'}`}>
+                        <span className="status-dot" aria-hidden="true"></span>
+                        {getStatusLabel(anime.status)}
+                      </span>
+                    </div>
+
+                    <div className="anime-card-controls">
+                      <div className="anime-card-meta">
+                        <label htmlFor={`status-${anime.mal_id}`}>Status</label>
+                        <select
+                          id={`status-${anime.mal_id}`}
+                          value={anime.status}
+                          onChange={(e) => updateStatus(anime.mal_id, e.target.value)}
+                          className="status-select"
+                        >
+                          {STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="anime-card-meta">
+                        <label htmlFor={`episodes-${anime.mal_id}`}>Episodes</label>
+                        <div className="episode-row">
+                          <input
+                            id={`episodes-${anime.mal_id}`}
+                            type="number"
+                            min="0"
+                            max={anime.total_episodes || 9999}
+                            value={anime.episodes_watched || 0}
+                            onChange={(e) => updateEpisodes(anime.mal_id, e.target.value)}
+                            className="episode-input"
+                          />
+                          <span className="episode-total">/ {anime.total_episodes || '?'}</span>
+                        </div>
+                      </div>
+
+                      <div className="anime-card-meta">
+                        <label htmlFor={`score-${anime.mal_id}`}>Score</label>
+                        <select
+                          id={`score-${anime.mal_id}`}
+                          value={anime.score || ''}
+                          onChange={(e) => updateScore(anime.mal_id, e.target.value)}
+                          className="score-select"
+                        >
+                          <option value="">No score</option>
+                          {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>{n} / 10</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="anime-card-footer">
+                      {hasDetail ? (
+                        <Link to={`/anime/${anime.mal_id}`} className="card-link">
+                          <span>View details</span>
+                          <IconArrowRight size={14} />
+                        </Link>
+                      ) : (
+                        <span className="card-link-muted">Manual entry</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeFromWatchlist(anime.mal_id)}
+                        className="btn-danger"
+                        aria-label={`Remove ${anime.title} from watchlist`}
+                      >
+                        <IconTrash size={14} />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              )
+            })
+          )}
+        </div>
       </section>
-    </div>
+    </Layout>
   )
 }

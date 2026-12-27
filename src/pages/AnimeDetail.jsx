@@ -1,123 +1,242 @@
-import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+﻿import { useState, useEffect } from 'react'
+import { useParams, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../components/AuthContext'
+import Layout from '../components/Layout'
+import { IconArrowLeft, IconExternalLink, IconStar } from '../components/Icons'
+
+const STATUS_LABELS = {
+  plan_to_watch: 'Plan to Watch',
+  watching: 'Watching',
+  completed: 'Completed',
+  on_hold: 'On Hold',
+  dropped: 'Dropped',
+}
 
 export default function AnimeDetail() {
   const { malId } = useParams()
-  const navigate = useNavigate()
-  
+  const { user } = useAuth()
+
   const [anime, setAnime] = useState(null)
   const [watchlistEntry, setWatchlistEntry] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
-    fetchAnimeDetail()
-  }, [malId])
+    let cancelled = false
 
-  async function fetchAnimeDetail() {
-    try {
-      // Fetch anime details from Jikan API
-      const response = await fetch(`https://api.jikan.moe/v4/anime/${malId}`)
-      const data = await response.json()
-      setAnime(data.data)
+    async function fetchAnimeDetail() {
+      setLoading(true)
+      setLoadError('')
+      try {
+        const response = await fetch(`https://api.jikan.moe/v4/anime/${malId}`)
+        if (!response.ok) {
+          throw new Error('Anime not found')
+        }
+        const data = await response.json()
+        if (cancelled) return
+        setAnime(data.data || null)
 
-      // Fetch watchlist entry
-      if (supabase) {
-        const { data: entry } = await supabase
-          .from('anime_watchlist')
-          .select('*')
-          .eq('mal_id', malId)
-          .single()
-        
-        setWatchlistEntry(entry)
+        if (supabase && user) {
+          const { data: entry, error } = await supabase
+            .from('anime_watchlist')
+            .select('*')
+            .eq('mal_id', Number(malId))
+            .eq('user_id', user.id)
+            .maybeSingle()
+
+          if (!cancelled && !error) {
+            setWatchlistEntry(entry || null)
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching anime detail:', err)
+        if (!cancelled) setLoadError('Could not load this anime right now.')
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-    } catch (err) {
-      console.error('Error fetching anime detail:', err)
-    } finally {
-      setLoading(false)
     }
+
+    fetchAnimeDetail()
+    return () => { cancelled = true }
+  }, [malId, user])
+
+  if (loading) {
+    return (
+      <Layout>
+        <div className="detail-empty">
+          <h2>Loading anime details</h2>
+          <p>Pulling the good stuff from the archive...</p>
+        </div>
+      </Layout>
+    )
   }
 
-  if (loading) return <div className="loading">Loading...</div>
-  if (!anime) return <div className="error-message">Anime not found</div>
-
-  const statusLabels = {
-    plan_to_watch: 'Plan to Watch',
-    watching: 'Currently Watching',
-    completed: 'Completed',
-    on_hold: 'On Hold',
-    dropped: 'Dropped',
+  if (!anime) {
+    return (
+      <Layout>
+        <div className="detail-empty">
+          <h2>Anime not found</h2>
+          <p>{loadError || 'We could not find details for this title.'}</p>
+          <Link to="/dashboard" className="btn-secondary">
+            <IconArrowLeft size={16} />
+            <span>Back to dashboard</span>
+          </Link>
+        </div>
+      </Layout>
+    )
   }
+
+  const title = anime.title_english || anime.title
+  const image = anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url || ''
+  const synopsis = anime.synopsis ? anime.synopsis.replace(/\n\[Written by MAL Rewrite\]$/, '') : ''
+  const progress = watchlistEntry?.episodes_watched || 0
+  const total = anime.episodes || watchlistEntry?.total_episodes || 0
+  const progressPercent = total > 0 ? Math.min((progress / total) * 100, 100) : 0
 
   return (
-    <div className="anime-detail">
-      <button onClick={() => navigate('/dashboard')} className="btn-back">
-        ← Back to Dashboard
-      </button>
+    <Layout>
+      <div className="detail-page">
+        <Link to="/dashboard" className="back-link">
+          <IconArrowLeft size={16} />
+          <span>Back to watchlist</span>
+        </Link>
 
-      <div className="detail-card">
-        <div className="detail-header">
-          <img src={anime.images?.jpg?.large_image_url || ''} alt={anime.title} className="detail-image" />
-          <div className="detail-info">
-            <h1>{anime.title_english || anime.title}</h1>
-            
-            {watchlistEntry && (
-              <div className="detail-status-badge">
-                Status: {statusLabels[watchlistEntry.status] || watchlistEntry.status}
-                {watchlistEntry.score && ` • Score: ${watchlistEntry.score}/10`}
+        <section className="detail-hero">
+          <div className="detail-poster-wrap">
+            {image ? (
+              <img src={image} alt={title} className="detail-poster" />
+            ) : (
+              <div className="detail-poster-placeholder" aria-hidden="true">
+                <span>AT</span>
               </div>
             )}
+          </div>
 
-            <div className="detail-meta">
-              <span>Type: {anime.type}</span>
-              <span>Episodes: {anime.episodes || 'Unknown'}</span>
-              <span>Status: {anime.status}</span>
-              <span>Rating: {anime.rating}</span>
+          <div className="detail-main">
+            <p className="detail-kicker">Anime details</p>
+            <h1 className="detail-title">{title}</h1>
+            {anime.title && anime.title !== title && (
+              <p className="detail-title-jp">{anime.title}</p>
+            )}
+
+            <div className="detail-badges">
+              {watchlistEntry?.status && (
+                <span className={`status-badge status-${watchlistEntry.status}`}>
+                  <span className="status-dot" aria-hidden="true"></span>
+                  {STATUS_LABELS[watchlistEntry.status] || watchlistEntry.status}
+                </span>
+              )}
+              {anime.score ? (
+                <span className="detail-chip score">
+                  <IconStar size={14} />
+                  <strong>{anime.score}</strong>
+                  <span>MAL score</span>
+                </span>
+              ) : null}
+              {anime.type && <span className="detail-chip"><strong>{anime.type}</strong></span>}
+              {anime.episodes ? <span className="detail-chip">{anime.episodes} episodes</span> : null}
+              {anime.year ? <span className="detail-chip">{anime.year}</span> : null}
+              {anime.status && <span className="detail-chip">{anime.status}</span>}
             </div>
 
-            {anime.genres && anime.genres.length > 0 && (
-              <div className="detail-genres">
-                {anime.genres.map(g => (
+            {anime.genres?.length > 0 && (
+              <div className="detail-genres" aria-label="Genres">
+                {anime.genres.map((g) => (
                   <span key={g.mal_id} className="genre-tag">{g.name}</span>
                 ))}
               </div>
             )}
 
-            {anime.trailer?.url && (
-              <a href={anime.trailer.url} target="_blank" rel="noopener noreferrer" className="btn-primary">
-                Watch Trailer
-              </a>
+            {synopsis && (
+              <div className="detail-synopsis">
+                <p>{synopsis}</p>
+              </div>
             )}
-          </div>
-        </div>
 
-        {anime.synopsis && (
-          <section className="detail-section">
-            <h2>Synopsis</h2>
-            <p>{anime.synopsis}</p>
-          </section>
-        )}
-
-        {anime.background && (
-          <section className="detail-section">
-            <h2>Background</h2>
-            <p>{anime.background}</p>
-          </section>
-        )}
-
-        {watchlistEntry && watchlistEntry.episodes_watched > 0 && (
-          <section className="detail-section progress-section">
-            <h2>Your Progress</h2>
-            <div className="progress-bar-container">
-              <div 
-                className="progress-bar"
-                style={{ width: `${Math.min((watchlistEntry.episodes_watched / (anime.episodes || 1)) * 100, 100)}%` }}
-              />
+            <div className="detail-actions">
+              {anime.trailer?.url && (
+                <a href={anime.trailer.url} target="_blank" rel="noopener noreferrer" className="btn-primary">
+                  <span>Watch trailer</span>
+                  <IconExternalLink size={16} />
+                </a>
+              )}
+              {anime.url && (
+                <a href={anime.url} target="_blank" rel="noopener noreferrer" className="btn-secondary">
+                  <span>View on MAL</span>
+                </a>
+              )}
             </div>
-            <p>{watchlistEntry.episodes_watched} / {anime.episodes || '?'} episodes watched</p>
+          </div>
+        </section>
+
+        <div className="detail-grid">
+          <section className="detail-panel">
+            <h2>At a glance</h2>
+            <div className="detail-facts">
+              <div className="fact">
+                <span className="fact-label">Format</span>
+                <span className="fact-value">{anime.type || 'Unknown'}</span>
+              </div>
+              <div className="fact">
+                <span className="fact-label">Episodes</span>
+                <span className="fact-value">{anime.episodes || 'Unknown'}</span>
+              </div>
+              <div className="fact">
+                <span className="fact-label">Status</span>
+                <span className="fact-value">{anime.status || 'Unknown'}</span>
+              </div>
+              <div className="fact">
+                <span className="fact-label">Rating</span>
+                <span className="fact-value">{anime.rating || 'Unknown'}</span>
+              </div>
+              <div className="fact">
+                <span className="fact-label">Studios</span>
+                <span className="fact-value">{anime.studios?.length ? anime.studios.map((s) => s.name).join(', ') : 'Unknown'}</span>
+              </div>
+              <div className="fact">
+                <span className="fact-label">Season</span>
+                <span className="fact-value">
+                  {anime.season ? `${anime.season} ${anime.year || ''}`.trim() : (anime.year || 'Unknown')}
+                </span>
+              </div>
+            </div>
           </section>
-        )}
+
+          <section className="detail-panel">
+            <h2>Your tracking</h2>
+            {watchlistEntry ? (
+              <>
+                <p style={{ marginBottom: '16px' }}>
+                  <span className={`status-badge status-${watchlistEntry.status}`}>
+                    <span className="status-dot" aria-hidden="true"></span>
+                    {STATUS_LABELS[watchlistEntry.status] || watchlistEntry.status}
+                  </span>
+                  {watchlistEntry.score ? <span style={{ marginLeft: '10px', color: '#fcd88a', fontWeight: 600 }}>Score: {watchlistEntry.score}/10</span> : null}
+                </p>
+                <div className="progress-block">
+                  <div className="progress-track" aria-hidden="true">
+                    <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
+                  </div>
+                  <div className="progress-label">
+                    <span>{progress} / {total || '?'} episodes watched</span>
+                    <span>{total > 0 ? `${Math.round(progressPercent)}%` : 'In progress'}</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p>This title isn’t in your watchlist yet. Add it from your dashboard to track progress here.</p>
+            )}
+
+            {anime.background && (
+              <div style={{ marginTop: '22px', paddingTop: '18px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                <p className="fact-label" style={{ marginBottom: '8px' }}>Background</p>
+                <p>{anime.background}</p>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
-    </div>
+    </Layout>
   )
 }

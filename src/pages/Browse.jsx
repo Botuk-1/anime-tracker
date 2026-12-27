@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+﻿import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { useAuth } from '../components/AuthContext'
+import Layout from '../components/Layout'
+import { IconSearch, IconArrowRight, IconStar } from '../components/Icons'
 
 const STATUS_LABELS = {
   plan_to_watch: 'Plan to Watch',
@@ -11,12 +12,24 @@ const STATUS_LABELS = {
   dropped: 'Dropped',
 }
 
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'watching', label: 'Watching' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'plan_to_watch', label: 'Plan to Watch' },
+]
+
+function metaLine(anime) {
+  return [anime.type, anime.season ? `${anime.season}${anime.year ? ` ${anime.year}` : ''}` : anime.year, anime.genres]
+    .filter(Boolean)
+    .join(' • ')
+}
+
 export default function Browse() {
   const [allAnime, setAllAnime] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [filterStatus, setFilterStatus] = useState('all')
-  const navigate = useNavigate()
 
   useEffect(() => {
     fetchAllAnime()
@@ -24,35 +37,31 @@ export default function Browse() {
 
   async function fetchAllAnime() {
     try {
-      // Fetch all anime entries
       const { data, error } = await supabase
         .from('anime_watchlist')
         .select('*')
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      
-      // Fetch all usernames for the users who have anime entries
-      const userIds = [...new Set((data || []).map(a => a.user_id))]
+
+      const userIds = [...new Set((data || []).map((a) => a.user_id))]
       let usernameMap = {}
       if (userIds.length > 0) {
         const { data: profiles } = await supabase
           .from('profiles')
           .select('id, username')
           .in('id', userIds)
-        
+
         if (profiles) {
-          profiles.forEach(p => { usernameMap[p.id] = p.username })
+          profiles.forEach((p) => { usernameMap[p.id] = p.username })
         }
       }
-      
-      // Attach usernames to anime entries
-      const allWithUsers = (data || []).map(anime => ({
+
+      const allWithUsers = (data || []).map((anime) => ({
         ...anime,
         username: usernameMap[anime.user_id] || 'Anonymous'
       }))
-      
-      console.log('Browse data:', allWithUsers.length, 'entries')
+
       setAllAnime(allWithUsers)
     } catch (err) {
       console.error('Error fetching browse:', err)
@@ -61,111 +70,149 @@ export default function Browse() {
     }
   }
 
-  const filteredList = allAnime.filter(anime => {
-    const matchesSearch = !searchQuery || 
-      anime.title.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredList = allAnime.filter((anime) => {
+    const q = searchQuery.trim().toLowerCase()
+    const matchesSearch = !q
+      || anime.title?.toLowerCase().includes(q)
+      || anime.username?.toLowerCase().includes(q)
+      || anime.genres?.toLowerCase().includes(q)
     const matchesStatus = filterStatus === 'all' || anime.status === filterStatus
     return matchesSearch && matchesStatus
   })
 
-  // Group by user for cleaner display
   const groupedByUser = filteredList.reduce((acc, anime) => {
     const username = anime.username || 'Anonymous'
-    if (!acc[username]) {
-      acc[username] = []
-    }
+    if (!acc[username]) acc[username] = []
     acc[username].push(anime)
     return acc
   }, {})
 
+  const groupEntries = Object.entries(groupedByUser)
+
   return (
-    <div className="dashboard">
-      {/* Header */}
-      <header className="dashboard-header">
-        <h1>🌐 Browse Community</h1>
-        <button onClick={() => navigate('/dashboard')} className="btn-secondary">
-          ← My Watchlist
-        </button>
-      </header>
-
-      {/* Search & Filter */}
-      <section className="browse-controls">
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search anime titles..."
-          className="search-input-browse"
-        />
-
-        <div className="filter-tabs">
-          {['all', 'watching', 'completed'].map(status => (
-            <button
-              key={status}
-              onClick={() => setFilterStatus(status)}
-              className={`filter-tab ${filterStatus === status ? 'active' : ''}`}
-            >
-              {status === 'all' ? 'All' : STATUS_LABELS[status]}
-            </button>
-          ))}
+    <Layout>
+      <section className="page-header">
+        <div>
+          <p className="page-kicker">Community feed</p>
+          <h1 className="page-title">Browse the <span className="accent">community</span></h1>
+          <p className="page-subtitle">
+            See what other trackers are watching, finishing, and obsessing over.
+          </p>
         </div>
       </section>
 
-      {/* Browse Content */}
-      <section className="browse-content">
+      <div className="browse-toolbar">
+        <div className="search-wrap">
+          <IconSearch className="search-icon" size={18} />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search titles, genres, or users..."
+            className="search-input"
+            aria-label="Search anime titles, genres, or users"
+          />
+        </div>
+
+        <div className="filter-tabs" role="tablist" aria-label="Filter community list">
+          {FILTERS.map((status) => (
+            <button
+              key={status.value}
+              type="button"
+              role="tab"
+              aria-selected={filterStatus === status.value}
+              onClick={() => setFilterStatus(status.value)}
+              className={`filter-tab ${filterStatus === status.value ? 'active' : ''}`}
+            >
+              {status.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <section className="browse-content" aria-label="Community watchlists">
         {loading ? (
-          <p className="loading">Loading...</p>
-        ) : Object.keys(groupedByUser).length === 0 ? (
           <div className="empty-state">
-            <p>No anime entries yet. Be the first to add one!</p>
+            <h3>Loading community picks</h3>
+            <p>Gathering what everyone is watching...</p>
+          </div>
+        ) : groupEntries.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-icon" aria-hidden="true">
+              <IconSearch size={22} />
+            </div>
+            <h3>No matches found</h3>
+            <p>Try a different search or filter. The good stuff is probably hiding nearby.</p>
           </div>
         ) : (
-          Object.entries(groupedByUser).map(([username, userAnime]) => (
+          groupEntries.map(([username, userAnime]) => (
             <div key={username} className="user-section">
-              <h3 className="user-email-header">@{username}</h3>
-              
-              {userAnime.map(anime => (
-                <div key={anime.id} className="browse-card">
-                  {anime.image_url ? (
-                    <img src={anime.image_url} alt={anime.title} className="browse-card-image" />
-                  ) : (
-                    <div className="browse-card-placeholder">🎬</div>
-                  )}
-                  
-                  <div className="browse-card-content">
-                    <h4>{anime.title}</h4>
-                    
-                    {(anime.type || anime.season || anime.year) && (
-                      <p className="browse-meta-info">
-                        {anime.type && `${anime.type} • `}
-                        {anime.season && `${anime.season}${anime.year ? ' ' : ''}`}
-                        {anime.year && `${anime.year}`}
-                        {anime.genres && ` • ${anime.genres}`}
-                      </p>
-                    )}
-
-                    <div className="browse-status">
-                      <span className={`status-badge status-${anime.status}`}>
-                        {STATUS_LABELS[anime.status]}
-                      </span>
-                      
-                      {anime.score && (
-                        <span className="score-display">⭐ {anime.score}/10</span>
-                      )}
-
-                      {anime.total_episodes > 0 && (
-                        <span className="episodes-display">
-                          📺 {anime.episodes_watched}/{anime.total_episodes} eps
-                        </span>
-                      )}
-                    </div>
-                  </div>
+              <div className="user-section-header">
+                <div className="user-avatar" aria-hidden="true">
+                  {username.charAt(0).toUpperCase()}
                 </div>
-              ))}
+                <div>
+                  <p className="user-section-name">@{username}</p>
+                  <p className="user-section-meta">{userAnime.length} {userAnime.length === 1 ? 'title' : 'titles'} logged</p>
+                </div>
+              </div>
+
+              <div className="browse-grid">
+                {userAnime.map((anime) => {
+                  const meta = metaLine(anime)
+                  const hasDetail = anime.mal_id !== null && anime.mal_id !== undefined
+                  return (
+                    <article key={anime.id} className="browse-card">
+                      <div className="browse-card-poster">
+                        {anime.image_url ? (
+                          <img src={anime.image_url} alt={anime.title} className="browse-card-image" loading="lazy" />
+                        ) : (
+                          <div className="browse-card-placeholder" aria-hidden="true">
+                            <span>AT</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="browse-card-content">
+                        <div>
+                          <h4>
+                            {hasDetail ? <Link to={`/anime/${anime.mal_id}`}>{anime.title}</Link> : anime.title}
+                          </h4>
+                          {meta && <p className="browse-meta">{meta}</p>}
+                        </div>
+
+                        <div className="browse-card-footer">
+                          <div className="browse-badges">
+                            <span className={`status-badge status-${anime.status || 'plan_to_watch'}`}>
+                              <span className="status-dot" aria-hidden="true"></span>
+                              {STATUS_LABELS[anime.status] || anime.status}
+                            </span>
+                            {anime.score ? (
+                              <span className="score-pill">
+                                <IconStar size={13} />
+                                {anime.score}/10
+                              </span>
+                            ) : null}
+                            {anime.total_episodes > 0 ? (
+                              <span className="eps-pill">{anime.episodes_watched || 0}/{anime.total_episodes} eps</span>
+                            ) : null}
+                          </div>
+                          {hasDetail && (
+                            <Link to={`/anime/${anime.mal_id}`} className="card-link" aria-label={`View details for ${anime.title}`}>
+                              <span>Details</span>
+                              <IconArrowRight size={14} />
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
             </div>
           ))
         )}
       </section>
-    </div>
+    </Layout>
   )
 }
